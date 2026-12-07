@@ -17,6 +17,7 @@ Usage: node <plugin>/src/cli.mjs <command> [options]
     --project-root ABS Repeat to replace the automatic scope with explicit directories
     --add-project-root ABS Repeat to add directories without changing existing roots
     --enable | --disable
+    --include-projectless | --exclude-projectless Include new projectless desktop chats (default off)
     --codex ABS         Persist an explicit Codex executable path
   inventory            Complete read-only local task inventory, then optional output slicing
     --codex ABS --page-size 1..200 --needs-review --summary-only
@@ -32,7 +33,8 @@ function parse(argv) {
   const rules = {
     hook: {},
     doctor: { '--probe': 'boolean', '--projects': 'boolean', '--codex': 'value' },
-    configure: { '--scope': 'value', '--project-root': 'repeat', '--add-project-root': 'repeat', '--enable': 'boolean', '--disable': 'boolean', '--codex': 'value' },
+    configure: { '--scope': 'value', '--project-root': 'repeat', '--add-project-root': 'repeat', '--enable': 'boolean', '--disable': 'boolean',
+      '--include-projectless': 'boolean', '--exclude-projectless': 'boolean', '--codex': 'value' },
     inventory: { '--codex': 'value', '--page-size': 'number', '--needs-review': 'boolean', '--summary-only': 'boolean', '--offset': 'number', '--limit': 'number' },
   };
   if (!rules[command]) throw new Error('Unknown command. Use --help.');
@@ -51,6 +53,9 @@ function parse(argv) {
     else options[key] = value;
   }
   if (options['--enable'] && options['--disable']) throw new Error('Choose --enable or --disable, not both.');
+  if (options['--include-projectless'] && options['--exclude-projectless']) {
+    throw new Error('Choose --include-projectless or --exclude-projectless, not both.');
+  }
   if (options['--project-root'] && options['--add-project-root']) throw new Error('Choose root replacement or addition, not both.');
   if (options['--scope'] && !['projects', 'manual'].includes(options['--scope'])) throw new Error('scope must be projects or manual.');
   if (options['--scope'] === 'projects' && (options['--project-root'] || options['--add-project-root'])) throw new Error('Choose saved projects or explicit roots, not both.');
@@ -85,17 +90,22 @@ async function main() {
     const event = await readEvent();
     // Ineligible events must not read project metadata or start any subprocess.
     if (!eligibleStartup(event, config) || !nativeAbsolute(event.cwd)) return;
-    let effective = config;
-    if (config.scope === 'projects') {
+    const inSavedProject = async () => {
       const { roots } = await discoverProjectRoots({ getLaunch });
-      if (!await matchesSavedProject(event.cwd, roots)) return;
-      effective = { ...config, projectRoots: [event.cwd] };
-    }
-    // Match manual scope before the optional metadata subprocess as well.
-    if (!effective.projectRoots.some(root => isWithin(event.cwd, root))) return;
-    const metadata = await readStartupMetadata(event, { getLaunch, startedAt });
-    if (metadata.status === 'skip') return;
-    const context = buildContext(event, effective, metadata.status === 'ready' ? { mmdd: metadata.mmdd } : {});
+      return matchesSavedProject(event.cwd, roots);
+    };
+    const inProjectScope = config.scope === 'projects'
+      ? await inSavedProject()
+      : config.projectRoots.some(root => isWithin(event.cwd, root));
+    const projectless = !inProjectScope && config.includeProjectless;
+    if (!inProjectScope && !projectless) return;
+    // 手动范围外的已保存项目仍是项目，不能经由无项目开关纳入范围。
+    if (projectless && config.scope === 'manual' && await inSavedProject()) return;
+    const metadata = await readStartupMetadata(event, { getLaunch, startedAt, projectless });
+    // 项目范围外需要核实桌面对话身份，无法核实则跳过。已匹配项目仍允许原来的回退流程。
+    if (metadata.status === 'skip' || (projectless && metadata.status !== 'ready')) return;
+    const effective = config.scope === 'projects' || projectless ? { ...config, projectRoots: [event.cwd] } : config;
+    const context = buildContext(event, effective, metadata.status === 'ready' ? { mmdd: metadata.mmdd, projectless } : {});
     if (context) emit({ continue: true, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } });
     return;
   }
@@ -115,12 +125,15 @@ async function main() {
     }
     if (options['--enable']) config.enabled = true;
     if (options['--disable']) config.enabled = false;
+    if (options['--include-projectless']) config.includeProjectless = true;
+    if (options['--exclude-projectless']) config.includeProjectless = false;
     if (options['--codex']) {
       if (!nativeAbsolute(options['--codex'])) throw new Error('Codex override must be an absolute native path.');
       resolveCodex({ executable: options['--codex'] });
       config.codexPath = options['--codex'];
     }
-    emit({ saved: saveConfig(config), automaticEnabled: config.enabled, scope: config.scope, projectRootCount: config.projectRoots.length });
+    emit({ saved: saveConfig(config), automaticEnabled: config.enabled, scope: config.scope,
+      includeProjectless: config.includeProjectless, projectRootCount: config.projectRoots.length });
     return;
   }
   // Environment override is handled by resolveCodex; a CLI flag takes precedence over saved config.
@@ -151,13 +164,14 @@ async function main() {
         };
       } catch (error) { projectDiscovery = { checked: true, supported: false, error: error.message }; }
     }
+    const projectlessScopeReady = config.includeProjectless && !!launch;
     const automaticReady = !config.enabled ? false : config.scope === 'projects'
-      ? (projectDiscovery.checked ? !!projectDiscovery.supported && projectDiscovery.accessibleRootCount > 0 : null)
-      : roots.some(root => root.accessible);
+      ? (projectDiscovery.checked ? !!projectDiscovery.supported && (projectDiscovery.accessibleRootCount > 0 || projectlessScopeReady) : null)
+      : roots.some(root => root.accessible) || projectlessScopeReady;
     const result = {
       node: process.versions.node, platform: process.platform, architecture: process.arch,
       configPath: filename, automaticEnabled: config.enabled, scope: config.scope, automaticScopeReady: automaticReady,
-      projectDiscovery,
+      includeProjectless: config.includeProjectless, projectDiscovery,
       roots, cliFound: !!launch, cli: launch ?? null, ...(cliError ? { cliError } : {}), api,
       desktopTools: 'Not checked: discover local read_thread/set_thread_title in the host before renaming.',
       note: 'A valid runtime is not desktop end-to-end verification. No task data was read.',

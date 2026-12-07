@@ -4,7 +4,7 @@
 
 插件标识：`auto-thread-title@why-ping`
 
-当前版本：`0.2.2` · [更新记录](CHANGELOG.md)
+当前版本：`0.3.0` · [更新记录](CHANGELOG.md)
 
 所属市场：[Why Ping Codex Plugins](https://github.com/oiOxOio/codex-plugins)
 
@@ -24,7 +24,7 @@ codex plugin add auto-thread-title@why-ping
 | 功能 | 必要环境 |
 | --- | --- |
 | 手动单个任务 | Codex 桌面端的 `read_thread` / `set_thread_title` 工具；不需要 Node.js |
-| 自动新任务 | Node.js 22+、已启用并信任的 SessionStart 钩子、本机 Codex 已保存的项目，以及桌面任务工具；也支持手动指定目录 |
+| 自动新任务 | Node.js 22+、已启用并信任的 SessionStart 钩子和桌面任务工具 |
 | 手动批量 | Node.js 22+、同一本机任务存储的 Codex CLI，以及桌面任务工具 |
 
 批量入口会先检查**本机已安装 CLI** 的 schema，要求 App Server 支持 `thread/list` 的归档筛选、用户来源筛选、游标分页和 `useStateDbOnly`。自动项目范围在已迁移的项目注册表环境中需要支持 `project/list` 的 App Server。CLI 自动发现优先使用 Codex 桌面端维护的 `plugins/.plugin-appserver/codex`（Windows 为 `codex.exe`），再考虑 PATH；显式 CLI 覆盖优先。较旧 CLI 可能需要更新，启动器不会自动安装软件、切换账号或更改企业执行策略。
@@ -33,7 +33,13 @@ codex plugin add auto-thread-title@why-ping
 
 ### 统一入口与环境检查
 
-默认自动范围跟随 Codex 保存的本机项目。优先在 Codex 中使用设置技能，不必手动定位脚本；旧手动配置需要切换时可以说：
+默认自动范围跟随 Codex 保存的本机项目。在支持的 Codex 版本中，打开插件的「设置」即可查看当前范围，并选择是否包含「最近」里的无项目新对话。也可以直接调用设置技能：
+
+```text
+使用 $configure-task-titles，把「最近」里的无项目新对话也纳入自动标题范围。
+```
+
+旧手动配置需要切换到跟随项目时，可以说：
 
 ```text
 使用 $configure-task-titles，启用自动标题，并让范围自动跟随本机 Codex 保存的项目。
@@ -59,7 +65,7 @@ powershell -NoProfile -File "<插件目录>\scripts\run.ps1" doctor --projects
 powershell -NoProfile -File "<插件目录>\scripts\run.ps1" doctor --probe
 ```
 
-`doctor` 检查 Node、配置和 CLI 位置，不启动 CLI；projects 模式尚未读取项目列表时，`automaticScopeReady` 为 `null`，不能据此判断范围已就绪。`--projects` 额外只读获取本机项目元数据，核对实际范围和当前工作目录是否匹配，不读取任务或修改标题。`--probe` 额外运行 CLI 的 schema 生成命令，使用并清理临时 schema，不读取任务。这些检查不会验证桌面工具或改名权限；缺少 CLI 会使诊断返回非零，但不表示手动单任务不可用。
+`doctor` 检查 Node、配置和 CLI 位置，并在 `includeProjectless` 中报告无项目对话开关。projects 模式尚未读取项目列表时，`automaticScopeReady` 为 `null`。`--projects` 额外只读获取本机项目元数据，核对实际范围和当前工作目录是否匹配，不读取任务或修改标题。`--probe` 额外运行 CLI 的 schema 生成命令，使用并清理临时 schema，不读取任务。这些检查不会验证桌面工具或改名权限；缺少 CLI 会使诊断返回非零，但不表示手动单任务不可用。
 
 启动器依次尝试显式 `AUTO_THREAD_TITLE_NODE`、Codex 已提供的 `CODEX_PRIMARY_RUNTIME_NODE`、PATH 的 `node`，然后检查常见安装位置。不加载 shell profile，不安装包，也不修改 PATH；显式覆盖无效时停止，不偷偷换另一个程序。
 
@@ -92,7 +98,7 @@ MMDD | 类型 | 主题
 
 | 方式 | 入口 | 范围与写入条件 |
 | --- | --- | --- |
-| 自动新任务 | 启用并信任插件钩子后触发 | 本机 Codex 已保存项目（默认）或手动范围内的新任务，首条请求主题明确后优先整理，最多一次 |
+| 自动新任务 | 启用并信任插件钩子后触发 | 本机已保存项目（默认）或手动范围内的新对话，可选包含无项目新对话。首条请求主题明确后优先整理，最多一次 |
 | 手动单个 | `$rename-task-title` | 用户提供一个任务链接，只处理这个任务 |
 | 手动全部 | `$rename-all-task-titles` | 读取完整本机清单，先预览、确认后改名 |
 
@@ -134,6 +140,26 @@ sh "<插件目录>/scripts/run.sh" configure --add-project-root "$HOME/another-p
 Windows 同样在 PowerShell 启动器后使用 `configure --project-root "S:\project" --enable` 或 `configure --add-project-root "D:\another-project"`。可重复 `--project-root`，每次会**替换整份手动目录列表**；可重复 `--add-project-root`，只验证新增目录，保留旧目录及启停状态。原有目录暂未挂载或属于另一系统也不会阻止添加。两个目录选项不能混用，也不能与 `--scope projects` 同用。手动列表为空时不会处理任务；`--enable` / `--disable` 只切换自动标题的启停，不影响手动技能。
 
 手动目录支持本机绝对路径和 `~/`，拒绝普通相对路径。作用域比较使用平台原生路径及两端的真实路径，不会把 `project-old` 当成 `project` 子目录；指向根目录外的符号链接不会扩大手动作用域。
+
+#### 包含无项目新对话
+
+此选项默认关闭。开启后，插件在现有范围之外额外处理「最近」里的本机 Codex 桌面端无项目新对话。选项保留已有的项目范围、手动目录和自动命名启停状态。插件在新对话启动时核验身份和范围，无法核实时跳过该对话。
+
+macOS / Linux：
+
+```sh
+sh "<插件目录>/scripts/run.sh" configure --include-projectless
+```
+
+Windows：
+
+```powershell
+powershell -NoProfile -File "<插件目录>\scripts\run.ps1" configure --include-projectless
+```
+
+需要收回这一范围时，改用 `configure --exclude-projectless`。
+
+#### 配置存储
 
 `configure` 将配置保存在 `AUTO_THREAD_TITLE_CONFIG` 指定的文件，未指定时使用既有 `CODEX_HOME` 下的 `auto-thread-title/config.json`，再无则使用用户主目录下 `.codex/auto-thread-title/config.json`。它不修改 `CODEX_HOME` 环境变量，也不修改插件安装缓存。钩子和清单只读取配置；只有显式 `configure` 写入配置。
 
@@ -177,7 +203,7 @@ Windows 同样在 PowerShell 启动器后使用 `configure --project-root "S:\pr
 
 命名使用当前任务正在运行的模型，不调用独立模型接口、不启动额外模型任务，也不需要插件专用 API Key。命名会使用当前回合额度，并非零消耗；批量整理的用量随待处理任务数增长。
 
-自动钩子的本地预读使用 `thread/read` 且 `includeTurns: false`，只使用当前任务的 ID、目录、创建时间和标题，在本机计算上海时区的 `MMDD`，不请求历史回合，也不使用或注入任务正文、`preview`。正常路径缩短注入指令，并减少一次模型侧读取工具往返；不新增 MCP 服务或模型任务。实际额度节省受模型、上下文和是否回退影响，不承诺固定百分比；本机读取仍有子进程和 RPC 开销。
+自动钩子的本地预读使用 `thread/read` 且 `includeTurns: false`，以当前对话的身份、范围、创建时间和标题等元数据判断是否改名，并在本机计算上海时区的 `MMDD`。预读不请求历史回合，也不使用或注入任务正文、`preview`。正常路径缩短注入指令，并减少一次模型侧读取工具往返；不新增 MCP 服务或模型任务。实际额度节省受模型、上下文和是否回退影响，不承诺固定百分比；本机读取仍有子进程和 RPC 开销。
 
 清单脚本在本机运行，先生成兼容性 schema，再仅发送初始化和 `thread/list` RPC；不请求模型回合、不读取完整会话文件，也不直接修改 SQLite 或 JSONL。设有进程、分页、任务数和输出大小上限，错误时不输出伪装成完整结果的部分清单。用于提炼主题的短历史会进入当前 Codex 回合上下文，不应把整个整理过程理解成完全离线。
 

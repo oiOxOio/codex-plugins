@@ -77,6 +77,71 @@ test('normal startup reads only current metadata, emits a lean policy, and suppo
   assert.equal(server.audit().length, 6);
 });
 
+test('projectless Desktop startup is opt-in and keeps saved-project startup enabled', t => {
+  const f = fixture(t), server = metadataServer(f);
+  f.saveProjects([f.project]);
+  const event = { ...f.event, cwd: f.other };
+  const desktop = { ...server.thread, cwd: f.other, originator: 'Codex Desktop', threadSource: 'user', projectId: null };
+  server.respond({ result: { thread: desktop } });
+
+  assert.equal(f.run(['hook'], event).stdout, '');
+  assert.equal(fs.existsSync(f.marker), false);
+  fs.mkdirSync(path.dirname(f.config), { recursive: true });
+  fs.writeFileSync(f.config, JSON.stringify({ includeProjectless: true }));
+
+  const result = f.run(['hook'], event);
+  assert.equal(result.status, 0, result.stderr);
+  const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+  assert.match(context, /0909 \| 类型 \| 主题/u);
+  assert.doesNotMatch(context, /read_thread|PRIVATE-PREVIEW|unrelated/u);
+  assert.deepEqual(server.audit().map(message => message.method), ['initialize', 'initialized', 'thread/read']);
+
+  for (const source of ['resume', 'compact', 'fork']) {
+    assert.equal(f.run(['hook'], { ...event, source }).stdout, '');
+  }
+  assert.equal(server.audit().length, 3);
+
+  server.respond({ result: { thread: server.thread } });
+  assert.match(f.run(['hook'], f.event).stdout, /0909 \| 类型 \| 主题/u);
+
+  server.respond({ result: { thread: desktop } });
+  fs.writeFileSync(f.config, JSON.stringify({ includeProjectless: false }));
+  assert.equal(f.run(['hook'], event).stdout, '');
+  fs.writeFileSync(f.config, JSON.stringify({ includeProjectless: true, enabled: false }));
+  assert.equal(f.run(['hook'], event).stdout, '');
+  assert.equal(server.audit().length, 6);
+});
+
+test('unverified projectless startup skips while a saved project still receives its fallback policy', t => {
+  const f = fixture(t), server = metadataServer(f);
+  f.saveProjects([f.project]);
+  fs.mkdirSync(path.dirname(f.config), { recursive: true });
+  fs.writeFileSync(f.config, JSON.stringify({ includeProjectless: true }));
+  const event = { ...f.event, cwd: f.other };
+  for (const response of [{ result: {} }, { error: { code: -32602, message: 'PRIVATE-SERVER-ERROR' } }]) {
+    server.respond(response);
+    const result = f.run(['hook'], event);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, '');
+    assert.doesNotMatch(result.stderr, /PRIVATE/u);
+  }
+  assert.match(f.run(['hook'], f.event).stdout, /read_thread/u);
+});
+
+test('the projectless switch does not add saved projects outside a manual allowlist', t => {
+  const f = fixture(t), server = metadataServer(f);
+  f.saveProjects([f.project]);
+  fs.mkdirSync(path.dirname(f.config), { recursive: true });
+  fs.writeFileSync(f.config, JSON.stringify({ scope: 'manual', projectRoots: [], includeProjectless: true }));
+  const desktop = { ...server.thread, originator: 'Codex Desktop', threadSource: 'user', projectId: null };
+  server.respond({ result: { thread: desktop } });
+  assert.equal(f.run(['hook'], f.event).stdout, '');
+  assert.equal(fs.existsSync(f.marker), false);
+
+  server.respond({ result: { thread: { ...desktop, cwd: f.other } } });
+  assert.match(f.run(['hook'], { ...f.event, cwd: f.other }).stdout, /0909 \| 类型 \| 主题/u);
+});
+
 test('formatted titles and identity mismatches emit no context while transient unavailability falls back', t => {
   const f = fixture(t), server = metadataServer(f);
   f.saveProjects([f.project]);

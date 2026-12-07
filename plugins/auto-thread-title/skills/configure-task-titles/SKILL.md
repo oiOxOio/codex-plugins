@@ -1,12 +1,24 @@
 ---
 name: configure-task-titles
-description: "配置或诊断 auto-thread-title 插件的跨平台运行环境、自动项目范围和启停状态；不整理任务标题，不用于其他插件配置。"
+description: "配置或诊断 auto-thread-title 插件的运行环境、自动标题范围、无项目新对话和启停状态。"
 ---
 
 # 配置与诊断自动标题
 
 Resolve this installed skill's directory. The plugin root is two levels above it;
 use only this plugin's bundled helpers. No command here renames a task.
+
+## 插件设置入口
+
+用户只打开插件的「设置」，或要求查看设置并选择范围时，先运行 `doctor`，以
+`automaticEnabled`、`scope` 和 `includeProjectless` 说明当前设置。优先使用当前
+Codex 界面提供的选项工具，让用户选择「包含无项目新对话」、「排除无项目新对话」
+或「保留当前设置」。选项工具不可用时，在回复里列出相同选项，等用户选择。
+
+收到明确选择后，分别执行 `configure --include-projectless` 或
+`configure --exclude-projectless`。选择保留时无需写入。若用户一开始就明确要求
+包含或排除，可直接保存。选择仅更新无项目对话开关，保留已有项目范围和启停状态。
+用户只要求诊断时，报告读到的设置即可。
 
 ## Inspect without changing anything
 
@@ -30,12 +42,16 @@ None of these checks proves desktop tool availability or rename permissions.
 The startup hook separately reads only the current task's metadata with
 `thread/read`, `includeTurns: false`. It validates identity, cwd and createdAt
 locally, computes the Shanghai date and skips already compliant titles. Normal
-operation injects a short policy and needs only one model-side title write;
-unavailable or not-yet-readable metadata falls back to the full verification
-policy, while identity or scope mismatches skip naming. It does not use or inject
+operation injects a short policy and needs only one model-side title write.
+For an already matched project or manual directory, unavailable metadata falls
+back to the full verification policy. Skip naming if identity or scope cannot
+be confirmed for a projectless chat. The hook does not use or inject
 task bodies or previews. Doctor success does not prove metadata is visible at the
 first startup or that a desktop rename completed. Do not promise a fixed usage
 saving from fewer prompt characters or tool calls.
+
+`includeProjectless` 默认关闭。开启后，额外覆盖「最近」里的本机 Codex 桌面端无项目
+新对话。是否属于适用范围由新对话启动时核验。
 
 For CLI discovery, explicit overrides take precedence; automatic discovery
 prefers Codex's managed `plugins/.plugin-appserver/codex` (`codex.exe` on Windows)
@@ -84,6 +100,9 @@ Use the same launcher with:
   `--scope projects`.
 - `configure --enable` / `configure --disable` toggles automatic naming while
   preserving the scope; manual skills are unaffected.
+- `configure --include-projectless` adds projectless desktop chats to the
+  automatic scope. `configure --exclude-projectless` removes them. Both preserve
+  the saved scope, directories, and enabled state.
 - `configure --codex "<absolute-executable>"` saves a CLI selection when requested.
 
 Settings are stored outside the installation: `AUTO_THREAD_TITLE_CONFIG` when
@@ -102,8 +121,8 @@ Unicode code points for the topic. Manual batches do not inherit automatic scope
 
 After a successful configuration write, run `doctor --projects` once when checking
 projects mode, or `doctor` for manual mode. Summarize the saved scope, enabled
-state and diagnostic result. First-use hook trust still follows Codex's approval
-flow; do not bypass it. Only a new task with SessionStart source `startup` can
+state, projectless setting and diagnostic result. First-use hook trust still
+follows Codex's approval flow; do not bypass it. Only a new task with SessionStart source `startup` can
 trigger automatic naming; continuing an existing task does not retroactively
 trigger it. Once the first user request establishes a clear topic, the naming
 policy prioritizes the current task's title before business tool calls, including

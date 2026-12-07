@@ -1,4 +1,4 @@
 interface:
   display_name: "配置与诊断自动标题"
-  short_description: "跨平台检查运行环境，让自动范围跟随 Codex 项目或使用手动目录，并设置启停。"
-  default_prompt: "使用 $configure-task-titles 检查自动标题插件，并启用跟随本机 Codex 保存项目的自动范围。"
+  short_description: "查看自动标题设置和无项目对话开关。"
+  default_prompt: "使用 $configure-task-titles 检查自动标题设置，并让我选择是否包含无项目新对话。"
