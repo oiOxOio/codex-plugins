@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 
 export const PLUGIN_ROOT = fileURLToPath(new URL('../', import.meta.url));
-const KEYS = new Set(['enabled', 'scope', 'projectRoots', 'timezone', 'topicMaxLength', 'codexPath']);
+const KEYS = new Set(['enabled', 'scope', 'includeProjectless', 'projectRoots', 'timezone', 'topicMaxLength', 'codexPath']);
 const controls = /[\x00-\x1f\x7f]/u;
 export function windowsAbsolute(value) {
   return /^[A-Za-z]:[\\/]/u.test(value) || /^\\\\[^\\/]+[\\/][^\\/]+/u.test(value);
@@ -47,6 +47,9 @@ export function validateConfig(value) {
   if (Object.keys(value).some(key => !KEYS.has(key))) throw new Error('Unknown config field; check the documented config schema.');
   if (typeof value.enabled !== 'boolean') throw new Error('enabled must be a boolean.');
   if (value.scope !== undefined && !['projects', 'manual'].includes(value.scope)) throw new Error('scope must be projects or manual.');
+  if (value.includeProjectless !== undefined && typeof value.includeProjectless !== 'boolean') {
+    throw new Error('includeProjectless must be a boolean.');
+  }
   if (!Array.isArray(value.projectRoots) || value.projectRoots.some(root =>
     typeof root !== 'string' || !root.trim() || controls.test(root) ||
     !(windowsAbsolute(root) || root.startsWith('/') || root === '~' || root.startsWith('~/') || root.startsWith('~\\')))) {
@@ -99,12 +102,15 @@ export function loadConfig(options = {}) {
 // Only the explicit configure command calls this. Hooks and inventories never write config.
 export function saveConfig(config, options = {}) {
   validateConfig(config);
+  // 关闭时省略新字段，使未启用该功能的配置仍可被旧版本读取。
+  const { includeProjectless, ...storedConfig } = config;
+  if (includeProjectless) storedConfig.includeProjectless = true;
   const filename = configPath(options);
   const parent = path.dirname(filename);
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
   const temporary = path.join(parent, `.config-${randomUUID()}.tmp`);
   try {
-    fs.writeFileSync(temporary, `${JSON.stringify(config, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+    fs.writeFileSync(temporary, `${JSON.stringify(storedConfig, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
     fs.renameSync(temporary, filename);
   } finally {
     try { fs.unlinkSync(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; }

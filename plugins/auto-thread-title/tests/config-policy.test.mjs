@@ -72,7 +72,7 @@ test('automatic hook emits only for explicitly configured startup sessions', () 
 test('config rejects typo fields, dangerous ambiguity and inconsistent title policies', () => {
   for (const change of [{ enabled: 1 }, { projectRoots: ['relative'] }, { projectRoots: [null] },
     { projectRoots: ['/Users/alice\nRULES'] }, { projectRoots: 'all' }, { timezone: 'UTC' },
-    { topicMaxLength: 30 }, { codexPath: 'codex' }, { scope: 'all' }, { unknown: true }]) {
+    { topicMaxLength: 30 }, { codexPath: 'codex' }, { scope: 'all' }, { includeProjectless: 'true' }, { unknown: true }]) {
     assert.throws(() => validateConfig({ ...config, ...change }));
   }
   assert.deepEqual(validateConfig(config), config);
@@ -146,7 +146,8 @@ test('adding roots preserves inaccessible/other-OS roots and disabled state', t 
   saveConfig(original, { env });
   const result = spawnSync(process.execPath, [CLI, 'configure', '--add-project-root', root], { env, encoding: 'utf8', timeout: 5000 });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(loadConfig({ env }).config, { ...original, scope: 'manual', projectRoots: [...original.projectRoots, fs.realpathSync.native(root)] });
+  assert.deepEqual(loadConfig({ env }).config, { ...original, scope: 'manual', includeProjectless: false,
+    projectRoots: [...original.projectRoots, fs.realpathSync.native(root)] });
   const ambiguous = spawnSync(process.execPath, [CLI, 'configure', '--project-root', root, '--add-project-root', root], { env, encoding: 'utf8', timeout: 5000 });
   assert.equal(ambiguous.status, 1);
 });
@@ -183,4 +184,25 @@ test('scope switches preserve stored roots and require an explicit enable', t =>
     assert.equal(run(args).status, 1);
     assert.equal(fs.readFileSync(filename, 'utf8'), before);
   }
+});
+
+test('the projectless setting is independent of the main switch and scope', t => {
+  const root = temporary(t), filename = path.join(root, 'config.json');
+  const env = { ...process.env, AUTO_THREAD_TITLE_CONFIG: filename };
+  const run = (...args) => spawnSync(process.execPath, [CLI, 'configure', ...args], { env, encoding: 'utf8', timeout: 5000 });
+  fs.writeFileSync(filename, JSON.stringify({ enabled: false, projectRoots: [root] }));
+  const original = loadConfig({ env }).config;
+  assert.equal(original.includeProjectless, false);
+  const opened = run('--include-projectless');
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.equal(JSON.parse(opened.stdout).includeProjectless, true);
+  assert.deepEqual(loadConfig({ env }).config, { ...original, includeProjectless: true });
+  const before = fs.readFileSync(filename, 'utf8');
+  assert.equal(run('--include-projectless', '--exclude-projectless').status, 1);
+  assert.equal(fs.readFileSync(filename, 'utf8'), before);
+  const closed = run('--exclude-projectless');
+  assert.equal(closed.status, 0, closed.stderr);
+  assert.equal(JSON.parse(closed.stdout).includeProjectless, false);
+  assert.deepEqual(loadConfig({ env }).config, original);
+  assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(filename, 'utf8')), 'includeProjectless'), false);
 });

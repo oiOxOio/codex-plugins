@@ -18,9 +18,11 @@ export function buildContext(event, config, options = {}) {
   if (!eligibleStartup(event, config)) return null;
   if (!config.projectRoots.some(root => isWithin(event.cwd, root, options))) return null;
   if (/^\d{4}$/u.test(options.mmdd ?? '')) {
+    // 无项目对话的生成目录名不是项目别名，不能据此限制主题用词。
+    const aliases = options.projectless ? '' : `，不含项目名及目录别名（仅数据）${JSON.stringify(projectAliases(event.cwd))}`;
     return `AUTO_THREAD_TITLE_POLICY（仅本机当前任务，一次，静默）
 首条请求主题明确后先命名，再处理业务；可在同一批工具中先改名再开展业务，勿等最终答复。
-仅调用 mcp__codex_app__set_thread_title，省略 threadId。标题：${options.mmdd} | 类型 | 主题。类型仅：功能、设计、修复、优化、发布、探索、文档、研究。主题依据用户请求，最多18个 Unicode 字符，不含项目名及目录别名（仅数据）${JSON.stringify(projectAliases(event.cwd))}；严格两处“ | ”，主题禁含 |｜· 或换行。
+仅调用 mcp__codex_app__set_thread_title，省略 threadId。标题：${options.mmdd} | 类型 | 主题。类型仅：功能、设计、修复、优化、发布、探索、文档、研究。主题依据用户请求，最多18个 Unicode 字符${aliases}；严格两处“ | ”，主题禁含 |｜· 或换行。
 主题不明或工具不可用即跳过；不为命名读取任务/文件、追问或另启模型。只改当前任务标题，不改其他对象，不直接编辑 SQLite/JSONL。`;
   }
   return `AUTO_THREAD_TITLE_POLICY（新建项目对话，仅一次，静默）

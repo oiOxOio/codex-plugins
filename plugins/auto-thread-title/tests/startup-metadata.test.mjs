@@ -38,6 +38,25 @@ test('explicit identity, directory, ephemeral and subagent mismatches skip witho
     { platform: 'win32', realpath: value => path.win32.normalize(value) }), { status: 'ready', mmdd: '0909' });
 });
 
+test('projectless startup requires a persistent local Desktop user thread with no project', () => {
+  const desktop = { ...thread, originator: 'Codex Desktop', threadSource: 'user', projectId: null };
+  const classifyProjectless = change => classifyStartupMetadata(event, { thread: { ...desktop, ...change } },
+    posix, { projectless: true });
+  assert.deepEqual(classifyProjectless({}), { status: 'ready', mmdd: '0909' });
+  assert.deepEqual(classifyProjectless({ originator: 'codex_work_desktop' }), { status: 'ready', mmdd: '0909' });
+  assert.deepEqual(classifyProjectless({ name: '0909 | 修复 | demo 安装' }), { status: 'skip' });
+  assert.equal(classify({ name: '0909 | 修复 | demo 安装' }).status, 'ready');
+
+  // 桌面和编辑器可以共用 vscode 来源，必须同时核对来源、对话类型和项目归属。
+  for (const change of [{ source: 'cli' }, { source: 'exec' }, { originator: 'codex_vscode' },
+    { originator: undefined }, { threadSource: 'subAgent' }, { threadSource: undefined },
+    { projectId: 'saved-project' }, { projectId: undefined }, { ephemeral: true },
+    { ephemeral: undefined }, { parentThreadId: 'parent-thread-123' },
+    { id: 'different-thread-123' }, { cwd: '/projects/demo-other' }, { name: '0909 | 优化 | 内存占用' }]) {
+    assert.notEqual(classifyProjectless(change).status, 'ready', JSON.stringify(change));
+  }
+});
+
 test('unsupported/malformed metadata falls back without copying transcript content', () => {
   for (const response of [null, {}, { thread: null }, { thread: [] }, { thread: {} }]) {
     assert.deepEqual(classifyStartupMetadata(event, response, posix), { status: 'fallback' });

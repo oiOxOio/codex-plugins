@@ -1,6 +1,7 @@
 {
   "enabled": true,
   "scope": "projects",
+  "includeProjectless": false,
   "projectRoots": [],
   "timezone": "Asia/Shanghai",
   "topicMaxLength": 18

@@ -16,6 +16,9 @@ test('marketplace and manifest preserve plugin identity and actual installed ent
   assert.equal(manifest.author.name, 'Why.Ping');
   assert.equal(manifest.interface.developerName, 'Why.Ping');
   assert.equal(manifest.skills, './skills/');
+  const onboardingSkill = manifest.extensions['com.openai'].onboardingSkill;
+  assert.equal(onboardingSkill, './skills/configure-task-titles/SKILL.md');
+  assert.ok(fs.statSync(path.join(root, onboardingSkill)).isFile());
   assert.ok(manifest.interface.capabilities.includes('Write'));
   const skills = fs.readdirSync(path.join(root, manifest.skills));
   for (const name of ['rename-task-title', 'rename-all-task-titles', 'configure-task-titles']) {
